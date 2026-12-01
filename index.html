@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ThingSpeak Monitor</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#f4f5f7;--card:#ffffff;--text:#1b1e23;--muted:#6b7280;--border:#e2e5e9;--input:#f8f9fa;
+  --accent:#2563eb;--ok:#16a34a;--warn:#d97706;--err:#dc2626;--grid:rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#111317;--card:#1a1d23;--text:#e7e9ec;--muted:#9aa1ab;--border:#2b3038;--input:#14161b;
+    --accent:#60a5fa;--ok:#4ade80;--warn:#fbbf24;--err:#f87171;--grid:rgba(255,255,255,.07);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+h1{font-size:1.35rem;margin:0}
+.sub{color:var(--muted);font-size:.85rem}
+.head-right{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.status{display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.err{background:var(--err)}
+select,input{padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--text);font:inherit;font-size:.88rem;min-width:0}
+input[type=color]{padding:2px;height:34px;width:42px;cursor:pointer}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.seg{display:flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;color:var(--text);padding:7px 12px;cursor:pointer;font:inherit;font-size:.88rem}
+.seg button+button{border-left:1px solid var(--border)}
+.seg button.on{background:var(--text);color:var(--bg)}
+.custom{display:none;gap:6px;align-items:center;flex-wrap:wrap}
+.custom.show{display:flex}
+.btn{border:1px solid var(--border);background:var(--card);color:var(--text);padding:7px 12px;border-radius:8px;cursor:pointer;font:inherit;font-size:.88rem;white-space:nowrap}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{color:var(--err)}
+.spacer{flex:1}
+.msg{padding:12px 14px;border-radius:10px;margin-bottom:14px;border:1px solid var(--err);color:var(--err);background:var(--card);display:none}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;position:relative}
+.card.alarm{border-color:var(--err);box-shadow:0 0 0 1px var(--err) inset}
+.card h2{margin:0 0 6px;font-size:.9rem;font-weight:600;display:flex;align-items:center;gap:8px;padding-right:50px}
+.sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
+.big{font-size:2.2rem;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.15}
+.big small{font-size:1rem;font-weight:500;color:var(--muted);margin-left:3px}
+.stats{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.stats b{color:var(--text);font-weight:600}
+.age{font-size:.75rem;color:var(--muted);margin-top:6px}
+.badge{position:absolute;top:14px;right:14px;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--err);color:#fff;display:none}
+.card.alarm .badge{display:block}
+.chart-card{margin-bottom:14px}
+.chart-card h2{margin:0 0 10px;font-size:.95rem}
+.chart-box{position:relative;height:320px}
+.note{color:var(--muted);font-size:.8rem;margin:-4px 0 14px}
+.empty{text-align:center;padding:60px 20px}
+.empty p{color:var(--muted)}
+dialog{border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text);padding:0;width:min(860px,calc(100vw - 24px));max-height:calc(100vh - 24px)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+.dlg{padding:20px;display:flex;flex-direction:column;gap:14px}
+.dlg h3{margin:0}
+.dlg h4{margin:6px 0 0;font-size:.9rem}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.lbl{display:flex;flex-direction:column;gap:4px;font-size:.8rem;color:var(--muted)}
+.lbl input{width:100%}
+.dmsg{font-size:.85rem;min-height:1.2em}
+.dmsg.ok{color:var(--ok)}.dmsg.err{color:var(--err)}
+.frow{display:grid;grid-template-columns:44px minmax(120px,2fr) 70px 64px 46px 80px 80px 60px;gap:6px;align-items:center}
+.frow input:not([type=checkbox]):not([type=color]){width:100%}
+.fhead{font-size:.72rem;color:var(--muted);font-weight:600}
+.fnum{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:600}
+.frow.off input:not([type=checkbox]){opacity:.45}
+.ctr{display:flex;justify-content:center}
+.dfoot{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:14px}
+.hint{font-size:.78rem;color:var(--muted);margin:0}
+@media (max-width:720px){
+  .chart-box{height:250px}
+  .big{font-size:2rem}
+  .fhead{display:none}
+  .frow{grid-template-columns:44px 1fr 1fr 1fr;padding:10px 0;border-top:1px solid var(--border)}
+  .frow .fname{grid-column:2 / -1}
+  .frow .mlabel{display:flex}
+}
+.mlabel{display:none;font-size:.7rem;color:var(--muted);flex-direction:column;gap:2px}
+@media (min-width:721px){ .mlabel{display:contents} .mlabel>span{display:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="title">ThingSpeak Monitor</h1>
+      <div class="sub" id="subtitle"></div>
+    </div>
+    <div class="head-right">
+      <select id="chSel" aria-label="Canal"></select>
+      <div class="status"><span class="dot" id="dot"></span><span id="statusText"></span></div>
+    </div>
+  </header>
+
+  <div id="main">
+    <div class="toolbar">
+      <div class="seg" id="ranges">
+        <button data-r="1h">1 h</button>
+        <button data-r="6h">6 h</button>
+        <button data-r="24h">24 h</button>
+        <button data-r="7d">7 días</button>
+        <button data-r="30d">30 días</button>
+        <button data-r="custom">Personalizado</button>
+      </div>
+      <div class="custom" id="customBox">
+        <input type="datetime-local" id="cStart" aria-label="Desde">
+        <input type="datetime-local" id="cEnd" aria-label="Hasta">
+        <button class="btn" id="cApply">Aplicar</button>
+      </div>
+      <div class="spacer"></div>
+      <button class="btn" id="btnCsv">Descargar CSV</button>
+      <button class="btn" id="btnRefresh">Actualizar</button>
+      <button class="btn" id="btnCfg">Configuración</button>
+    </div>
+    <div class="msg" id="msg"></div>
+    <div class="cards" id="cards"></div>
+    <div class="note" id="avgNote"></div>
+    <div id="charts"></div>
+  </div>
+
+  <div class="card empty" id="empty" hidden>
+    <h2 style="justify-content:center;padding:0">Ningún canal configurado</h2>
+    <p>Agrega un canal de ThingSpeak con su Channel ID y su Read API Key<br>(la key no hace falta si el canal es público).</p>
+    <button class="btn primary" id="btnFirst">Agregar canal</button>
+  </div>
+</div>
+
+<dialog id="dlg">
+  <form class="dlg" method="dialog" id="dlgForm">
+    <h3 id="dlgTitle">Configuración del canal</h3>
+    <div class="grid2">
+      <label class="lbl">Nombre para mostrar<input id="dAlias" placeholder="Ej: Invernadero"></label>
+      <label class="lbl">Channel ID *<input id="dId" inputmode="numeric" placeholder="1234567" required></label>
+      <label class="lbl">Read API Key<input id="dKey" autocomplete="off" placeholder="Vacío si el canal es público"></label>
+      <label class="lbl">Actualizar cada (seg)<input id="dRefresh" type="number" min="15" step="5"></label>
+      <label class="lbl">Aviso “sin datos” tras (min)<input id="dStale" type="number" min="1"></label>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn" id="dDetect">Probar conexión y leer campos</button>
+      <span class="dmsg" id="dMsg"></span>
+    </div>
+
+    <h4>Campos</h4>
+    <p class="hint">Activa los campos que quieres ver. Los campos con la misma unidad se dibujan en el mismo gráfico. Las alarmas marcan la tarjeta en rojo cuando el valor actual sale del rango.</p>
+    <div class="frow fhead">
+      <span>Activo</span><span>Nombre</span><span>Unidad</span><span>Decim.</span><span>Color</span><span>Alarma mín</span><span>Alarma máx</span><span>Gráfico</span>
+    </div>
+    <div id="dFields"></div>
+
+    <div class="dfoot">
+      <button type="button" class="btn danger" id="dDelete">Eliminar canal</button>
+      <button type="button" class="btn" id="dExport">Exportar config.</button>
+      <button type="button" class="btn" id="dImport">Importar config.</button>
+      <input type="file" id="dFile" accept=".json,application/json" hidden>
+      <div class="spacer"></div>
+      <button type="button" class="btn" id="dCancel">Cancelar</button>
+      <button type="submit" class="btn primary" id="dSave">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// =====================================================================
+//  Estado y almacenamiento (todo se guarda en este navegador)
+// =====================================================================
+const STORE = "tsMonitor.v1";
+const PALETTE = ["#3b82f6","#f97316","#22c55e","#a855f7","#06b6d4","#eab308","#ec4899","#94a3b8"];
+
+const PRESETS = {
+  "1h":  { ms: 3600e3,     params: { minutes: 60 } },
+  "6h":  { ms: 6*3600e3,   params: { minutes: 360 } },
+  "24h": { ms: 24*3600e3,  params: { days: 1 } },
+  "7d":  { ms: 7*86400e3,  params: { days: 7,  average: 30 },  avg: "promedios de 30 min" },
+  "30d": { ms: 30*86400e3, params: { days: 30, average: 240 }, avg: "promedios de 4 h" },
+};
+
+function newChannel(){
+  return {
+    alias: "", id: "", key: "", refresh: 30, stale: 10,
+    fields: Array.from({ length: 8 }, (_, i) => ({
+      on: false, name: "Campo " + (i + 1), unit: "", dec: 1, color: PALETTE[i], lo: "", hi: "", chart: true
+    }))
+  };
+}
+function load(){
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE));
+    if (s && Array.isArray(s.channels)) return { current: 0, range: "24h", custom: null, ...s };
+  } catch {}
+  return { channels: [], current: 0, range: "24h", custom: null };
+}
+function save(){ try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
+
+let S = load();
+if (S.current >= S.channels.length) S.current = 0;
+const ch = () => S.channels[S.current];
+
+// =====================================================================
+//  Utilidades
+// =====================================================================
+const $ = id => document.getElementById(id);
+function el(tag, props = {}, ...kids){
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)){
+    if (k === "style") e.style.cssText = v;
+    else if (k in e) e[k] = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+const num = v => (v == null || v === "" || isNaN(parseFloat(v))) ? null : parseFloat(v);
+function fmt(v, dec){
+  if (v == null || isNaN(v)) return "--";
+  const d = Math.max(0, Math.min(6, parseInt(dec) || 0));
+  return v.toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function ago(ts){
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return "hace menos de 1 min";
+  if (m < 60) return `hace ${m} min`;
+  if (m < 1440) return `hace ${Math.floor(m/60)} h ${m%60} min`;
+  return `hace ${Math.floor(m/1440)} d`;
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const chLabel = c => c.alias || ("Canal " + c.id);
+
+async function api(c, path, params = {}){
+  const u = new URL(`https://api.thingspeak.com/channels/${encodeURIComponent(c.id)}/${path}`);
+  if (c.key) u.searchParams.set("api_key", c.key);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(u, { cache: "no-store", signal: ctrl.signal });
+    const txt = await r.text();
+    if (!r.ok || txt.trim() === "-1") throw new Error(r.status === 404 ? "notfound" : "auth");
+    return JSON.parse(txt);
+  } finally { clearTimeout(t); }
+}
+
+// =====================================================================
+//  Rango de tiempo
+// =====================================================================
+function utcStr(d){ return d.toISOString().slice(0, 19).replace("T", " "); }
+function localInput(d){ const z = new Date(d - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); }
+
+function rangeInfo(){
+  if (S.range === "custom" && S.custom){
+    const from = new Date(S.custom.start).getTime(), to = new Date(S.custom.end).getTime();
+    const span = to - from;
+    const params = { start: utcStr(new Date(from)), end: utcStr(new Date(to)) };
+    let avg = null;
+    if (span > 45 * 86400e3){ params.average = 1440; avg = "promedios diarios"; }
+    else if (span > 10 * 86400e3){ params.average = 240; avg = "promedios de 4 h"; }
+    else if (span > 2 * 86400e3){ params.average = 30; avg = "promedios de 30 min"; }
+    return { from, to, params, avg, live: false };
+  }
+  const p = PRESETS[S.range] || PRESETS["24h"];
+  return { from: Date.now() - p.ms, to: Date.now(), params: p.params, avg: p.avg, live: true };
+}
+
+// =====================================================================
+//  Render de tarjetas y gráficos
+// =====================================================================
+let cardRefs = {};      // n -> {card, val, min, max, avg, age}
+let charts = {};        // unit -> Chart
+let lastRows = [];
+
+function activeFields(c){ return c.fields.map((f, i) => ({ ...f, n: i + 1 })).filter(f => f.on); }
+
+function buildLayout(){
+  const c = ch();
+  const cards = $("cards"); cards.replaceChildren(); cardRefs = {};
+  for (const f of activeFields(c)){
+    const r = {
+      val: el("span", {}, "--"), min: el("b", {}, "--"), max: el("b", {}, "--"), avg: el("b", {}, "--"),
+      age: el("div", { className: "age" }), badge: el("span", { className: "badge" })
+    };
+    r.card = el("div", { className: "card" },
+      r.badge,
+      el("h2", {}, el("span", { className: "sw", style: "background:" + f.color }), el("span", {}, f.name || "Campo " + f.n)),
+      el("div", { className: "big" }, r.val, f.unit ? el("small", {}, f.unit) : null),
+      el("div", { className: "stats" },
+        el("span", {}, "mín ", r.min), el("span", {}, "máx ", r.max), el("span", {}, "prom ", r.avg)),
+      r.age
+    );
+    cardRefs[f.n] = r;
+    cards.append(r.card);
+  }
+  if (!Object.keys(cardRefs).length){
+    cards.append(el("div", { className: "card", style: "grid-column:1/-1;color:var(--muted)" },
+      "No hay campos activos. Abre Configuración y activa al menos uno."));
+  }
+
+  // Un gráfico por unidad
+  for (const k in charts) charts[k].destroy();
+  charts = {};
+  const box = $("charts"); box.replaceChildren();
+  const groups = {};
+  for (const f of activeFields(c).filter(f => f.chart)){
+    const u = (f.unit || "").trim();
+    (groups[u] ||= []).push(f);
+  }
+  for (const [unit, fields] of Object.entries(groups)){
+    const canvas = el("canvas");
+    const title = fields.length === 1 ? fields[0].name : fields.map(f => f.name).join(" · ");
+    box.append(el("div", { className: "card chart-card" },
+      el("h2", {}, title + (unit ? ` (${unit})` : "")),
+      el("div", { className: "chart-box" }, canvas)));
+    charts[unit] = new Chart(canvas, {
+      type: "line",
+      data: { datasets: fields.map(f => ({
+        label: f.name, data: [], borderColor: f.color, backgroundColor: f.color,
+        _n: f.n, _unit: unit, _dec: f.dec
+      })) },
+      options: chartOptions(unit)
+    });
+  }
+}
+
+function chartOptions(unit){
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
+    interaction: { mode: "nearest", axis: "x", intersect: false },
+    plugins: {
+      legend: { labels: { color: css("--text"), boxWidth: 12 } },
+      tooltip: { callbacks: {
+        title: items => new Date(items[0].parsed.x).toLocaleString("es"),
+        label: it => `${it.dataset.label}: ${fmt(it.parsed.y, (it.dataset._dec ?? 1) + 1)} ${unit}`
+      } }
+    },
+    scales: {
+      x: { type: "linear", grid: { color: css("--grid") },
+           ticks: { color: css("--muted"), maxTicksLimit: 8, callback(v){ return tickLabel(v, this.chart); } } },
+      y: { grid: { color: css("--grid") }, ticks: { color: css("--muted") } }
+    },
+    elements: { point: { radius: 0, hoverRadius: 4 }, line: { borderWidth: 2, tension: .25 } }
+  };
+}
+function tickLabel(v, chart){
+  const span = (chart.scales.x.max - chart.scales.x.min) || 0;
+  const d = new Date(v);
+  const t = d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+  if (span <= 86400e3) return t;
+  const day = d.toLocaleDateString("es", { day: "2-digit", month: "short" });
+  return span > 5 * 86400e3 ? day : day + " " + t;
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  for (const [u, c] of Object.entries(charts)){ c.options = chartOptions(u); c.update(); }
+});
+
+// =====================================================================
+//  Carga de datos
+// =====================================================================
+let lastSeen = null;
+function setStatus(kind, text){ $("dot").className = "dot " + kind; $("statusText").textContent = text; }
+function showError(t){ $("msg").textContent = t; $("msg").style.display = t ? "block" : "none"; }
+
+let busy = false;
+async function refresh(){
+  const c = ch(); if (!c || busy) return;
+  busy = true;
+  const ri = rangeInfo();
+  try {
+    const [data, recent] = await Promise.all([
+      api(c, "feeds.json", ri.params),
+      api(c, "feeds.json", { results: 100 })
+    ]);
+    showError("");
+    const meta = data.channel || {};
+    $("title").textContent = c.alias || meta.name || ("Canal " + c.id);
+    $("subtitle").textContent = `Canal ${c.id}` + (meta.description ? " · " + meta.description : "");
+
+    const parse = feeds => (feeds || []).map(f => {
+      const row = { t: Date.parse(f.created_at) };
+      for (let n = 1; n <= 8; n++) row[n] = num(f["field" + n]);
+      return row;
+    });
+    const rows = parse(data.feeds).filter(r => r.t >= ri.from - 60e3 && r.t <= ri.to + 60e3);
+    const rec = parse(recent.feeds);
+    lastRows = rows;
+
+    // Tarjetas
+    for (const f of activeFields(c)){
+      const r = cardRefs[f.n]; if (!r) continue;
+      const vals = rows.map(x => x[f.n]).filter(v => v != null);
+      let min = null, max = null, avg = null;
+      if (vals.length){ min = Math.min(...vals); max = Math.max(...vals); avg = vals.reduce((a, b) => a + b, 0) / vals.length; }
+      r.min.textContent = fmt(min, f.dec); r.max.textContent = fmt(max, f.dec); r.avg.textContent = fmt(avg, f.dec);
+
+      let cur = null, curT = null;
+      for (let i = rec.length - 1; i >= 0; i--) if (rec[i][f.n] != null){ cur = rec[i][f.n]; curT = rec[i].t; break; }
+      r.val.textContent = fmt(cur, f.dec);
+      r.age.textContent = curT ? "Último valor " + ago(curT) : "Sin valores recientes";
+
+      const lo = num(f.lo), hi = num(f.hi);
+      let alarm = "";
+      if (cur != null && lo != null && cur < lo) alarm = "BAJO";
+      if (cur != null && hi != null && cur > hi) alarm = "ALTO";
+      r.card.classList.toggle("alarm", !!alarm);
+      r.badge.textContent = alarm;
+    }
+
+    // Gráficos
+    for (const chart of Object.values(charts)){
+      for (const ds of chart.data.datasets)
+        ds.data = rows.filter(x => x[ds._n] != null).map(x => ({ x: x.t, y: x[ds._n] }));
+      chart.options.scales.x.min = ri.from;
+      chart.options.scales.x.max = ri.to;
+      chart.update();
+    }
+    $("avgNote").textContent = ri.avg ? `Rango largo: gráficos y mín/máx/prom usan ${ri.avg}.` : "";
+    $("avgNote").style.display = ri.avg ? "block" : "none";
+
+    lastSeen = rec.length ? rec[rec.length - 1].t : null;
+    updateStatus();
+  } catch (e){
+    if (e.message === "auth" || e.message === "notfound"){
+      setStatus("err", "Sin acceso");
+      showError("ThingSpeak rechazó la consulta. Revisa el Channel ID y la Read API Key en Configuración.");
+    } else {
+      setStatus("err", "Sin conexión");
+      showError("No se pudo conectar con ThingSpeak. Se reintentará automáticamente.");
+    }
+  } finally { busy = false; }
+}
+function updateStatus(){
+  const c = ch(); if (!c) return;
+  if (!lastSeen){ setStatus("warn", "El canal no tiene datos"); return; }
+  const stale = (Date.now() - lastSeen) > (c.stale || 10) * 60000;
+  setStatus(stale ? "warn" : "ok", (stale ? "Sin datos recientes · último " : "Último dato ") + ago(lastSeen));
+}
+
+let timer = null;
+function restartTimer(){
+  clearInterval(timer);
+  const c = ch(); if (!c) return;
+  timer = setInterval(() => { if (!document.hidden) refresh(); }, Math.max(15, c.refresh || 30) * 1000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(updateStatus, 15000);
+
+// =====================================================================
+//  Vista principal
+// =====================================================================
+function renderAll(){
+  const has = S.channels.length > 0;
+  $("main").hidden = !has; $("empty").hidden = has;
+  $("chSel").hidden = !has;
+  const sel = $("chSel"); sel.replaceChildren();
+  S.channels.forEach((c, i) => sel.append(el("option", { value: i, selected: i === S.current }, chLabel(c))));
+  sel.append(el("option", { value: "new" }, "+ Agregar canal…"));
+  if (!has){ $("title").textContent = "ThingSpeak Monitor"; $("subtitle").textContent = ""; setStatus("", ""); return; }
+
+  document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", b.dataset.r === S.range));
+  $("customBox").classList.toggle("show", S.range === "custom");
+  $("title").textContent = chLabel(ch());
+  $("subtitle").textContent = "Canal " + ch().id;
+  setStatus("", "Cargando…"); showError("");
+  buildLayout();
+  refresh();
+  restartTimer();
+}
+
+$("chSel").onchange = e => {
+  if (e.target.value === "new"){ e.target.value = S.current; openDialog(null); return; }
+  S.current = +e.target.value; save(); renderAll();
+};
+document.querySelectorAll("#ranges button").forEach(b => b.onclick = () => {
+  if (b.dataset.r === "custom"){
+    const end = S.custom ? new Date(S.custom.end) : new Date();
+    const start = S.custom ? new Date(S.custom.start) : new Date(Date.now() - 3 * 86400e3);
+    $("cStart").value = localInput(start); $("cEnd").value = localInput(end);
+    $("customBox").classList.add("show");
+    document.querySelectorAll("#ranges button").forEach(x => x.classList.toggle("on", x === b));
+    return;
+  }
+  S.range = b.dataset.r; save();
+  $("customBox").classList.remove("show");
+  document.querySelectorAll("#ranges button").forEach(x => x.classList.toggle("on", x === b));
+  refresh();
+});
+$("cApply").onclick = () => {
+  const s = $("cStart").value, e = $("cEnd").value;
+  if (!s || !e || new Date(s) >= new Date(e)){ showError("El rango personalizado no es válido: “Desde” debe ser anterior a “Hasta”."); return; }
+  S.custom = { start: s, end: e }; S.range = "custom"; save(); refresh();
+};
+$("btnRefresh").onclick = refresh;
+$("btnCfg").onclick = () => openDialog(S.current);
+$("btnFirst").onclick = () => openDialog(null);
+
+$("btnCsv").onclick = () => {
+  const c = ch(); const fs = activeFields(c);
+  const q = s => /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const lines = [["fecha_utc", ...fs.map(f => q(f.name + (f.unit ? ` (${f.unit})` : "")))].join(",")];
+  for (const r of lastRows) lines.push([new Date(r.t).toISOString(), ...fs.map(f => r[f.n] ?? "")].join(","));
+  const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  el("a", { href: url, download: `thingspeak_${c.id}_${S.range}.csv` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+// =====================================================================
+//  Diálogo de configuración
+// =====================================================================
+let editIdx = null;      // índice del canal que se edita, o null si es nuevo
+let draft = null;
+let fieldInputs = [];
+
+function openDialog(idx){
+  editIdx = idx;
+  draft = idx == null ? newChannel() : JSON.parse(JSON.stringify(S.channels[idx]));
+  $("dlgTitle").textContent = idx == null ? "Agregar canal" : "Configuración del canal";
+  $("dAlias").value = draft.alias; $("dId").value = draft.id; $("dKey").value = draft.key;
+  $("dRefresh").value = draft.refresh; $("dStale").value = draft.stale;
+  $("dDelete").hidden = idx == null;
+  setDMsg("", "");
+  renderFieldRows();
+  $("dlg").showModal();
+}
+function setDMsg(kind, t){ $("dMsg").className = "dmsg " + kind; $("dMsg").textContent = t; }
+
+function renderFieldRows(){
+  const box = $("dFields"); box.replaceChildren(); fieldInputs = [];
+  draft.fields.forEach((f, i) => {
+    const inp = {
+      on: el("input", { type: "checkbox", checked: f.on, title: "Mostrar este campo" }),
+      name: el("input", { value: f.name, placeholder: "Nombre" }),
+      unit: el("input", { value: f.unit, placeholder: "°C, %, V…" }),
+      dec: el("input", { type: "number", min: 0, max: 6, value: f.dec }),
+      color: el("input", { type: "color", value: f.color }),
+      lo: el("input", { type: "number", step: "any", value: f.lo, placeholder: "—" }),
+      hi: el("input", { type: "number", step: "any", value: f.hi, placeholder: "—" }),
+      chart: el("input", { type: "checkbox", checked: f.chart, title: "Incluir en gráfico" }),
+    };
+    const ml = (t, node) => el("label", { className: "mlabel" }, el("span", {}, t), node);
+    const row = el("div", { className: "frow" + (f.on ? "" : " off") },
+      el("label", { className: "fnum" }, inp.on, String(i + 1)),
+      el("div", { className: "fname" }, inp.name),
+      ml("Unidad", inp.unit), ml("Decimales", inp.dec), ml("Color", inp.color),
+      ml("Alarma mín", inp.lo), ml("Alarma máx", inp.hi),
+      el("label", { className: "mlabel" }, el("span", {}, "Gráfico"), el("div", { className: "ctr" }, inp.chart))
+    );
+    inp.on.onchange = () => row.classList.toggle("off", !inp.on.checked);
+    fieldInputs.push(inp);
+    box.append(row);
+  });
+}
+function readDialog(){
+  draft.alias = $("dAlias").value.trim();
+  draft.id = $("dId").value.trim();
+  draft.key = $("dKey").value.trim();
+  draft.refresh = Math.max(15, parseInt($("dRefresh").value) || 30);
+  draft.stale = Math.max(1, parseInt($("dStale").value) || 10);
+  draft.fields = fieldInputs.map((p, i) => ({
+    on: p.on.checked, name: p.name.value.trim() || "Campo " + (i + 1), unit: p.unit.value.trim(),
+    dec: Math.max(0, Math.min(6, parseInt(p.dec.value) || 0)), color: p.color.value,
+    lo: p.lo.value, hi: p.hi.value, chart: p.chart.checked
+  }));
+}
+
+$("dDetect").onclick = async () => {
+  readDialog();
+  if (!/^\d+$/.test(draft.id)){ setDMsg("err", "Ingresa un Channel ID numérico."); return; }
+  setDMsg("", "Consultando…");
+  try {
+    const d = await api(draft, "feeds.json", { results: 1 });
+    const m = d.channel || {};
+    let n = 0;
+    for (let i = 1; i <= 8; i++){
+      if (m["field" + i]){
+        n++;
+        const f = draft.fields[i - 1];
+        // Solo sobrescribe el nombre si sigue siendo el genérico
+        if (!f.name || /^Campo \d$/.test(f.name)) f.name = m["field" + i];
+        f.on = true;
+      }
+    }
+    if (!draft.alias && m.name){ draft.alias = m.name; $("dAlias").value = m.name; }
+    renderFieldRows();
+    setDMsg("ok", `Conectado a “${m.name || draft.id}”. ${n} campo(s) encontrados.`);
+  } catch (e){
+    setDMsg("err", e.message === "auth" || e.message === "notfound"
+      ? "Acceso denegado: revisa el Channel ID y la Read API Key."
+      : "No se pudo conectar con ThingSpeak.");
+  }
+};
+
+$("dlgForm").onsubmit = e => {
+  e.preventDefault();
+  readDialog();
+  if (!/^\d+$/.test(draft.id)){ setDMsg("err", "El Channel ID es obligatorio y debe ser numérico."); return; }
+  if (editIdx == null){ S.channels.push(draft); S.current = S.channels.length - 1; }
+  else S.channels[editIdx] = draft;
+  save(); $("dlg").close(); renderAll();
+};
+$("dCancel").onclick = () => $("dlg").close();
+$("dDelete").onclick = () => {
+  if (editIdx == null) return;
+  if (!confirm(`¿Eliminar el canal “${chLabel(S.channels[editIdx])}” de esta aplicación?\n(No se borra nada en ThingSpeak.)`)) return;
+  S.channels.splice(editIdx, 1); S.current = 0; save(); $("dlg").close(); renderAll();
+};
+$("dExport").onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: "tsMonitor", version: 1, channels: S.channels }, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  el("a", { href: url, download: "thingspeak-monitor-config.json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setDMsg("ok", "Configuración exportada. Ojo: el archivo incluye las Read API Keys.");
+};
+$("dImport").onclick = () => $("dFile").click();
+$("dFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try {
+    const j = JSON.parse(await file.text());
+    if (!Array.isArray(j.channels)) throw 0;
+    const clean = j.channels.filter(c => c && /^\d+$/.test(String(c.id))).map(c => {
+      const base = newChannel();
+      return { ...base, ...c, id: String(c.id),
+        fields: base.fields.map((f, i) => ({ ...f, ...((c.fields || [])[i] || {}) })) };
+    });
+    if (!clean.length) throw 0;
+    if (!confirm(`Se importarán ${clean.length} canal(es) y se agregarán a los actuales. ¿Continuar?`)) return;
+    S.channels.push(...clean); S.current = S.channels.length - clean.length; save();
+    $("dlg").close(); renderAll();
+  } catch { setDMsg("err", "El archivo no es una configuración válida."); }
+};
+
+renderAll();
+</script>
+</body>
+</html>
