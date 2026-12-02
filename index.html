@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ThingSpeak Monitor</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
 <style>
 :root{
   --bg:#f4f5f7;--card:#ffffff;--text:#1b1e23;--muted:#6b7280;--border:#e2e5e9;--input:#f8f9fa;
@@ -17,9 +19,11 @@
   }
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-.wrap{max-width:1200px;margin:0 auto;padding:20px 16px 40px}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
+.wrap{max-width:2200px;margin:0 auto;padding:14px 24px 24px}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.hbtns{display:flex;gap:6px}
 h1{font-size:1.35rem;margin:0}
 .sub{color:var(--muted);font-size:.85rem}
 .head-right{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -29,7 +33,7 @@ h1{font-size:1.35rem;margin:0}
 select,input{padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--input);color:var(--text);font:inherit;font-size:.88rem;min-width:0}
 input[type=color]{padding:2px;height:34px;width:42px;cursor:pointer}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:pointer}
-.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.controls{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:12px}
 .seg{display:flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--card)}
 .seg button{border:0;background:none;color:var(--text);padding:7px 12px;cursor:pointer;font:inherit;font-size:.88rem}
 .seg button+button{border-left:1px solid var(--border)}
@@ -41,9 +45,21 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:po
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn.danger{color:var(--err)}
 .spacer{flex:1}
+.nav{display:flex;gap:4px}
+.nav .btn{min-width:38px;font-weight:600}
+.btn:disabled{opacity:.4;cursor:default;border-color:var(--border)}
+.winlabel{font-size:.88rem;font-weight:600;font-variant-numeric:tabular-nums}
+.live{font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--ok);color:#fff;margin-left:6px;vertical-align:1px}
+.hint2{font-size:.76rem;color:var(--muted);text-align:center;margin-top:-4px}
+.h-touch{display:none}
+@media (hover:none) and (pointer:coarse){ .h-desk{display:none} .h-touch{display:inline} }
+.chart-box canvas{cursor:grab}
+.chart-box canvas:active{cursor:grabbing}
 .msg{padding:12px 14px;border-radius:10px;margin-bottom:14px;border:1px solid var(--err);color:var(--err);background:var(--card);display:none}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-bottom:14px}
-.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;position:relative}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 16px;position:relative}
+.cbody{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:4px 16px}
+.cbody .stats{margin:0 0 4px}
 .card.alarm{border-color:var(--err);box-shadow:0 0 0 1px var(--err) inset}
 .card h2{margin:0 0 6px;font-size:.9rem;font-weight:600;display:flex;align-items:center;gap:8px;padding-right:50px}
 .sw{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
@@ -54,9 +70,10 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);cursor:po
 .age{font-size:.75rem;color:var(--muted);margin-top:6px}
 .badge{position:absolute;top:14px;right:14px;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--err);color:#fff;display:none}
 .card.alarm .badge{display:block}
-.chart-card{margin-bottom:14px}
-.chart-card h2{margin:0 0 10px;font-size:.95rem}
-.chart-box{position:relative;height:320px}
+.chart-card{margin-bottom:12px;padding:10px 12px 8px}
+/* El gráfico ocupa el alto disponible de la pantalla; si hay varios, se reparten */
+.chart-box{position:relative;height:clamp(300px,calc(100vh - 330px),1000px)}
+#charts.multi .chart-box{height:clamp(260px,calc((100vh - 330px) / 2),600px)}
 .note{color:var(--muted);font-size:.8rem;margin:-4px 0 14px}
 .empty{text-align:center;padding:60px 20px}
 .empty p{color:var(--muted)}
@@ -79,8 +96,25 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .dfoot{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--border);padding-top:14px}
 .hint{font-size:.78rem;color:var(--muted);margin:0}
 @media (max-width:720px){
-  .chart-box{height:250px}
-  .big{font-size:2rem}
+  .wrap{padding:12px 12px 20px}
+  header{gap:8px}
+  .head-right{width:100%;gap:8px}
+  .head-right .status{flex:none}
+  #chSel{flex:1;min-width:120px}
+  .hbtns{width:100%}
+  .hbtns .btn{flex:1}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .card{padding:10px 12px}
+  .card h2{font-size:.82rem;padding-right:40px}
+  .big{font-size:1.75rem}
+  .stats{font-size:.74rem;gap:2px 10px}
+  .age{font-size:.7rem}
+  .controls{gap:8px}
+  .seg,.nav{width:100%}
+  .seg button,.nav .btn{flex:1;padding:8px 4px}
+  .winlabel{width:100%;text-align:center}
+  .chart-card{padding:8px 6px 4px}
+  .chart-box,#charts.multi .chart-box{height:clamp(260px,calc(100vh - 420px),420px)}
   .fhead{display:none}
   .frow{grid-template-columns:44px 1fr 1fr 1fr;padding:10px 0;border-top:1px solid var(--border)}
   .frow .fname{grid-column:2 / -1}
@@ -98,35 +132,50 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
       <div class="sub" id="subtitle"></div>
     </div>
     <div class="head-right">
-      <select id="chSel" aria-label="Canal"></select>
       <div class="status"><span class="dot" id="dot"></span><span id="statusText"></span></div>
+      <select id="chSel" aria-label="Canal"></select>
+      <div class="hbtns" id="hbtns">
+        <button class="btn" id="btnCsv" title="Descargar los datos de la ventana visible">CSV</button>
+        <button class="btn" id="btnRefresh">Actualizar</button>
+        <button class="btn" id="btnCfg">Configuración</button>
+      </div>
     </div>
   </header>
 
   <div id="main">
-    <div class="toolbar">
+    <div class="msg" id="msg"></div>
+    <div class="cards" id="cards"></div>
+
+    <div class="controls">
       <div class="seg" id="ranges">
         <button data-r="1h">1 h</button>
         <button data-r="6h">6 h</button>
         <button data-r="24h">24 h</button>
-        <button data-r="7d">7 días</button>
-        <button data-r="30d">30 días</button>
-        <button data-r="custom">Personalizado</button>
+        <button data-r="7d">7 d</button>
+        <button data-r="30d">30 d</button>
+        <button data-r="custom" title="Elegir fechas">Fechas</button>
       </div>
+      <div class="nav">
+        <button class="btn" id="nBack" title="Ventana anterior">◀</button>
+        <button class="btn" id="nOut" title="Alejar (ventana más amplia)">−</button>
+        <button class="btn" id="nIn" title="Acercar (ventana más corta)">+</button>
+        <button class="btn" id="nFwd" title="Ventana siguiente">▶</button>
+        <button class="btn" id="nNow" title="Volver a los datos actuales">Ahora</button>
+      </div>
+      <div class="winlabel" id="winLabel"></div>
       <div class="custom" id="customBox">
         <input type="datetime-local" id="cStart" aria-label="Desde">
         <input type="datetime-local" id="cEnd" aria-label="Hasta">
         <button class="btn" id="cApply">Aplicar</button>
       </div>
-      <div class="spacer"></div>
-      <button class="btn" id="btnCsv">Descargar CSV</button>
-      <button class="btn" id="btnRefresh">Actualizar</button>
-      <button class="btn" id="btnCfg">Configuración</button>
     </div>
-    <div class="msg" id="msg"></div>
-    <div class="cards" id="cards"></div>
+
     <div class="note" id="avgNote"></div>
     <div id="charts"></div>
+    <div class="hint2">
+      <span class="h-desk">Arrastra el gráfico para moverte en el tiempo · Ctrl + rueda para zoom · Shift + arrastrar para seleccionar una zona</span>
+      <span class="h-touch">Desliza el gráfico para moverte en el tiempo · Pellizca para zoom</span>
+    </div>
   </div>
 
   <div class="card empty" id="empty" hidden>
@@ -177,13 +226,8 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 const STORE = "tsMonitor.v1";
 const PALETTE = ["#3b82f6","#f97316","#22c55e","#a855f7","#06b6d4","#eab308","#ec4899","#94a3b8"];
 
-const PRESETS = {
-  "1h":  { ms: 3600e3,     params: { minutes: 60 } },
-  "6h":  { ms: 6*3600e3,   params: { minutes: 360 } },
-  "24h": { ms: 24*3600e3,  params: { days: 1 } },
-  "7d":  { ms: 7*86400e3,  params: { days: 7,  average: 30 },  avg: "promedios de 30 min" },
-  "30d": { ms: 30*86400e3, params: { days: 30, average: 240 }, avg: "promedios de 4 h" },
-};
+const PRESETS = { "1h": 3600e3, "6h": 6*3600e3, "24h": 86400e3, "7d": 7*86400e3, "30d": 30*86400e3 };
+const MIN_SPAN = 5 * 60e3, MAX_SPAN = 400 * 86400e3;
 
 function newChannel(){
   return {
@@ -196,9 +240,9 @@ function newChannel(){
 function load(){
   try {
     const s = JSON.parse(localStorage.getItem(STORE));
-    if (s && Array.isArray(s.channels)) return { current: 0, range: "24h", custom: null, ...s };
+    if (s && Array.isArray(s.channels)) return { current: 0, span: 86400e3, ...s };
   } catch {}
-  return { channels: [], current: 0, range: "24h", custom: null };
+  return { channels: [], current: 0, span: 86400e3 };
 }
 function save(){ try { localStorage.setItem(STORE, JSON.stringify(S)); } catch {} }
 
@@ -255,19 +299,65 @@ async function api(c, path, params = {}){
 function utcStr(d){ return d.toISOString().slice(0, 19).replace("T", " "); }
 function localInput(d){ const z = new Date(d - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); }
 
+// Ventana de tiempo visible. end = null significa "en vivo" (termina ahora y avanza sola).
+let win = { span: Math.min(MAX_SPAN, Math.max(MIN_SPAN, S.span || 86400e3)), end: null };
+
+function winRange(){ const to = win.end ?? Date.now(); return { from: to - win.span, to }; }
+
+// Para ventanas largas se piden promedios a ThingSpeak (máx. 8000 registros por consulta)
+function avgFor(span){
+  if (span <= 36 * 3600e3) return null;
+  if (span <= 4 * 86400e3)  return [10,   "promedios de 10 min"];
+  if (span <= 10 * 86400e3) return [30,   "promedios de 30 min"];
+  if (span <= 45 * 86400e3) return [240,  "promedios de 4 h"];
+  return [1440, "promedios diarios"];
+}
 function rangeInfo(){
-  if (S.range === "custom" && S.custom){
-    const from = new Date(S.custom.start).getTime(), to = new Date(S.custom.end).getTime();
-    const span = to - from;
-    const params = { start: utcStr(new Date(from)), end: utcStr(new Date(to)) };
-    let avg = null;
-    if (span > 45 * 86400e3){ params.average = 1440; avg = "promedios diarios"; }
-    else if (span > 10 * 86400e3){ params.average = 240; avg = "promedios de 4 h"; }
-    else if (span > 2 * 86400e3){ params.average = 30; avg = "promedios de 30 min"; }
-    return { from, to, params, avg, live: false };
-  }
-  const p = PRESETS[S.range] || PRESETS["24h"];
-  return { from: Date.now() - p.ms, to: Date.now(), params: p.params, avg: p.avg, live: true };
+  const { from, to } = winRange();
+  const params = { start: utcStr(new Date(from)), end: utcStr(new Date(to)) };
+  const a = avgFor(to - from);
+  if (a) params.average = a[0];
+  return { from, to, params, avg: a && a[1] };
+}
+
+function setWindow(from, to){
+  const span = Math.min(MAX_SPAN, Math.max(MIN_SPAN, to - from));
+  const center = (from + to) / 2;
+  to = Math.min(Date.now(), center + span / 2);
+  // Si la ventana llega hasta "ahora" queda en vivo
+  win = { span, end: to >= Date.now() - 60e3 ? null : to };
+  S.span = span; save();
+  updateWinUI();
+  applyWindowToCharts();
+  refresh();
+}
+function applyWindowToCharts(){
+  const { from, to } = winRange();
+  for (const c of Object.values(charts)){ c.options.scales.x.min = from; c.options.scales.x.max = to; c.update("none"); }
+}
+
+function fmtDate(t, withYear){
+  const d = new Date(t);
+  return d.toLocaleDateString("es", { day: "numeric", month: "short", ...(withYear ? { year: "numeric" } : {}) }) + " " +
+         d.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+}
+function spanText(ms){
+  const m = Math.round(ms / 60000);
+  if (m < 120) return m + " min";
+  if (m < 2880) return Math.round(m / 60) + " h";
+  return Math.round(m / 1440) + " días";
+}
+function updateWinUI(){
+  const { from, to } = winRange();
+  const live = win.end == null;
+  const y = new Date(from).getFullYear() !== new Date().getFullYear();
+  $("winLabel").replaceChildren(
+    `${fmtDate(from, y)} → ${live ? "ahora" : fmtDate(to, y)}  (${spanText(win.span)})`,
+    live ? el("span", { className: "live" }, "EN VIVO") : ""
+  );
+  $("nFwd").disabled = live; $("nNow").disabled = live;
+  document.querySelectorAll("#ranges button").forEach(b =>
+    b.classList.toggle("on", live && PRESETS[b.dataset.r] === win.span));
 }
 
 // =====================================================================
@@ -290,9 +380,10 @@ function buildLayout(){
     r.card = el("div", { className: "card" },
       r.badge,
       el("h2", {}, el("span", { className: "sw", style: "background:" + f.color }), el("span", {}, f.name || "Campo " + f.n)),
-      el("div", { className: "big" }, r.val, f.unit ? el("small", {}, f.unit) : null),
-      el("div", { className: "stats" },
-        el("span", {}, "mín ", r.min), el("span", {}, "máx ", r.max), el("span", {}, "prom ", r.avg)),
+      el("div", { className: "cbody" },
+        el("div", { className: "big" }, r.val, f.unit ? el("small", {}, f.unit) : null),
+        el("div", { className: "stats" },
+          el("span", {}, "mín ", r.min), el("span", {}, "máx ", r.max), el("span", {}, "prom ", r.avg))),
       r.age
     );
     cardRefs[f.n] = r;
@@ -312,11 +403,10 @@ function buildLayout(){
     const u = (f.unit || "").trim();
     (groups[u] ||= []).push(f);
   }
+  box.classList.toggle("multi", Object.keys(groups).length > 1);
   for (const [unit, fields] of Object.entries(groups)){
     const canvas = el("canvas");
-    const title = fields.length === 1 ? fields[0].name : fields.map(f => f.name).join(" · ");
     box.append(el("div", { className: "card chart-card" },
-      el("h2", {}, title + (unit ? ` (${unit})` : "")),
       el("div", { className: "chart-box" }, canvas)));
     charts[unit] = new Chart(canvas, {
       type: "line",
@@ -330,11 +420,11 @@ function buildLayout(){
 }
 
 function chartOptions(unit){
-  return {
+  const o = {
     responsive: true, maintainAspectRatio: false, animation: false, parsing: false, normalized: true,
     interaction: { mode: "nearest", axis: "x", intersect: false },
     plugins: {
-      legend: { labels: { color: css("--text"), boxWidth: 12 } },
+      legend: { align: "end", labels: { color: css("--text"), boxWidth: 12, boxHeight: 12, padding: 12 } },
       tooltip: { callbacks: {
         title: items => new Date(items[0].parsed.x).toLocaleString("es"),
         label: it => `${it.dataset.label}: ${fmt(it.parsed.y, (it.dataset._dec ?? 1) + 1)} ${unit}`
@@ -343,10 +433,31 @@ function chartOptions(unit){
     scales: {
       x: { type: "linear", grid: { color: css("--grid") },
            ticks: { color: css("--muted"), maxTicksLimit: 8, callback(v){ return tickLabel(v, this.chart); } } },
-      y: { grid: { color: css("--grid") }, ticks: { color: css("--muted") } }
+      y: { grid: { color: css("--grid") }, ticks: { color: css("--muted") },
+           title: { display: !!unit, text: unit, color: css("--muted") } }
     },
     elements: { point: { radius: 0, hoverRadius: 4 }, line: { borderWidth: 2, tension: .25 } }
   };
+  o.plugins.zoom = {
+    limits: { x: { minRange: MIN_SPAN } },
+    pan: { enabled: true, mode: "x", onPanComplete: ({ chart }) => windowFromChart(chart) },
+    zoom: {
+      mode: "x",
+      wheel: { enabled: true, modifierKey: "ctrl" },
+      pinch: { enabled: true },
+      drag: { enabled: true, modifierKey: "shift", backgroundColor: "rgba(100,116,139,.25)" },
+      onZoomComplete: ({ chart }) => windowFromChart(chart)
+    }
+  };
+  return o;
+}
+// Cuando el usuario arrastra o hace zoom en un gráfico: todos los gráficos siguen
+// esa ventana y se piden a ThingSpeak los datos de ese período.
+let winTimer = null;
+function windowFromChart(chart){
+  const from = chart.scales.x.min, to = chart.scales.x.max;
+  clearTimeout(winTimer);
+  winTimer = setTimeout(() => setWindow(from, to), 250);
 }
 function tickLabel(v, chart){
   const span = (chart.scales.x.max - chart.scales.x.min) || 0;
@@ -367,16 +478,18 @@ let lastSeen = null;
 function setStatus(kind, text){ $("dot").className = "dot " + kind; $("statusText").textContent = text; }
 function showError(t){ $("msg").textContent = t; $("msg").style.display = t ? "block" : "none"; }
 
-let busy = false;
+let reqSeq = 0;
 async function refresh(){
-  const c = ch(); if (!c || busy) return;
-  busy = true;
+  const c = ch(); if (!c) return;
+  const seq = ++reqSeq;
   const ri = rangeInfo();
+  if (win.end == null) updateWinUI();
   try {
     const [data, recent] = await Promise.all([
       api(c, "feeds.json", ri.params),
       api(c, "feeds.json", { results: 100 })
     ]);
+    if (seq !== reqSeq) return;   // llegó una consulta más nueva; se descarta esta
     showError("");
     const meta = data.channel || {};
     $("title").textContent = c.alias || meta.name || ("Canal " + c.id);
@@ -420,12 +533,17 @@ async function refresh(){
       chart.options.scales.x.max = ri.to;
       chart.update();
     }
-    $("avgNote").textContent = ri.avg ? `Rango largo: gráficos y mín/máx/prom usan ${ri.avg}.` : "";
-    $("avgNote").style.display = ri.avg ? "block" : "none";
+    const notes = [];
+    if (ri.avg) notes.push(`Ventana larga: gráficos y mín/máx/prom usan ${ri.avg}.`);
+    if ((data.feeds || []).length >= 8000) notes.push("ThingSpeak entrega máximo 8000 registros por consulta: puede faltar el comienzo de la ventana. Acerca el zoom para ver todo el detalle.");
+    if (!rows.length) notes.push("No hay datos en esta ventana de tiempo.");
+    $("avgNote").textContent = notes.join(" ");
+    $("avgNote").style.display = notes.length ? "block" : "none";
 
     lastSeen = rec.length ? rec[rec.length - 1].t : null;
     updateStatus();
   } catch (e){
+    if (seq !== reqSeq) return;
     if (e.message === "auth" || e.message === "notfound"){
       setStatus("err", "Sin acceso");
       showError("ThingSpeak rechazó la consulta. Revisa el Channel ID y la Read API Key en Configuración.");
@@ -433,7 +551,7 @@ async function refresh(){
       setStatus("err", "Sin conexión");
       showError("No se pudo conectar con ThingSpeak. Se reintentará automáticamente.");
     }
-  } finally { busy = false; }
+  }
 }
 function updateStatus(){
   const c = ch(); if (!c) return;
@@ -457,14 +575,13 @@ setInterval(updateStatus, 15000);
 function renderAll(){
   const has = S.channels.length > 0;
   $("main").hidden = !has; $("empty").hidden = has;
-  $("chSel").hidden = !has;
+  $("chSel").hidden = !has; $("hbtns").hidden = !has;
   const sel = $("chSel"); sel.replaceChildren();
   S.channels.forEach((c, i) => sel.append(el("option", { value: i, selected: i === S.current }, chLabel(c))));
   sel.append(el("option", { value: "new" }, "+ Agregar canal…"));
   if (!has){ $("title").textContent = "ThingSpeak Monitor"; $("subtitle").textContent = ""; setStatus("", ""); return; }
 
-  document.querySelectorAll("#ranges button").forEach(b => b.classList.toggle("on", b.dataset.r === S.range));
-  $("customBox").classList.toggle("show", S.range === "custom");
+  updateWinUI();
   $("title").textContent = chLabel(ch());
   $("subtitle").textContent = "Canal " + ch().id;
   setStatus("", "Cargando…"); showError("");
@@ -477,25 +594,38 @@ $("chSel").onchange = e => {
   if (e.target.value === "new"){ e.target.value = S.current; openDialog(null); return; }
   S.current = +e.target.value; save(); renderAll();
 };
+// Rangos rápidos: ventana que termina "ahora" (en vivo)
 document.querySelectorAll("#ranges button").forEach(b => b.onclick = () => {
   if (b.dataset.r === "custom"){
-    const end = S.custom ? new Date(S.custom.end) : new Date();
-    const start = S.custom ? new Date(S.custom.start) : new Date(Date.now() - 3 * 86400e3);
-    $("cStart").value = localInput(start); $("cEnd").value = localInput(end);
-    $("customBox").classList.add("show");
-    document.querySelectorAll("#ranges button").forEach(x => x.classList.toggle("on", x === b));
+    const { from, to } = winRange();
+    $("cStart").value = localInput(new Date(from)); $("cEnd").value = localInput(new Date(to));
+    $("customBox").classList.toggle("show");
     return;
   }
-  S.range = b.dataset.r; save();
   $("customBox").classList.remove("show");
-  document.querySelectorAll("#ranges button").forEach(x => x.classList.toggle("on", x === b));
-  refresh();
+  const now = Date.now();
+  setWindow(now - PRESETS[b.dataset.r], now);
 });
 $("cApply").onclick = () => {
-  const s = $("cStart").value, e = $("cEnd").value;
-  if (!s || !e || new Date(s) >= new Date(e)){ showError("El rango personalizado no es válido: “Desde” debe ser anterior a “Hasta”."); return; }
-  S.custom = { start: s, end: e }; S.range = "custom"; save(); refresh();
+  const s = new Date($("cStart").value).getTime(), e = new Date($("cEnd").value).getTime();
+  if (isNaN(s) || isNaN(e) || s >= e){ showError("El rango personalizado no es válido: “Desde” debe ser anterior a “Hasta”."); return; }
+  showError(""); setWindow(s, e);
 };
+
+// Navegación de la ventana
+$("nBack").onclick = () => { const { from, to } = winRange(); setWindow(from - win.span, to - win.span); };
+$("nFwd").onclick  = () => { const { from, to } = winRange(); setWindow(from + win.span, to + win.span); };
+$("nIn").onclick   = () => {
+  const { from, to } = winRange();
+  if (win.end == null) setWindow(to - win.span / 2, to);            // en vivo: acerca hacia "ahora"
+  else { const c = (from + to) / 2; setWindow(c - win.span / 4, c + win.span / 4); }
+};
+$("nOut").onclick  = () => {
+  const { from, to } = winRange();
+  if (win.end == null) setWindow(to - win.span * 2, to);
+  else { const c = (from + to) / 2; setWindow(c - win.span, c + win.span); }
+};
+$("nNow").onclick  = () => { const now = Date.now(); setWindow(now - win.span, now); };
 $("btnRefresh").onclick = refresh;
 $("btnCfg").onclick = () => openDialog(S.current);
 $("btnFirst").onclick = () => openDialog(null);
@@ -506,7 +636,7 @@ $("btnCsv").onclick = () => {
   const lines = [["fecha_utc", ...fs.map(f => q(f.name + (f.unit ? ` (${f.unit})` : "")))].join(",")];
   for (const r of lastRows) lines.push([new Date(r.t).toISOString(), ...fs.map(f => r[f.n] ?? "")].join(","));
   const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
-  el("a", { href: url, download: `thingspeak_${c.id}_${S.range}.csv` }).click();
+  el("a", { href: url, download: `thingspeak_${c.id}_${new Date(winRange().from).toISOString().slice(0, 16).replace(":", "")}.csv` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
